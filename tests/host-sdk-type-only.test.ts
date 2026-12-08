@@ -19,7 +19,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
  * instead of importing `isToolCallEventType` / `isEditToolResult` and friends.
  * Modelled on the #402 `typescript`-runtime-free scan.
  */
-const RUNTIME_DIRS = ["clients", "tools", "mcp", "commands"];
+const RUNTIME_DIRS = ["clients", "tools", "mcp", "commands", "dsh"];
 const ROOT_FILES = ["index.ts", "i18n.ts"];
 
 const HOST_SDK = "@earendil-works/pi-coding-agent";

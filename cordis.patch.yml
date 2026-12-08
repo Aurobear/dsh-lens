@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-lens
+      name: 'pi-lens/dsh'
+      config: {}

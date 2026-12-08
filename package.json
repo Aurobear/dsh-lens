@@ -8,6 +8,17 @@
 		"url": "git+https://github.com/apmantza/pi-lens.git"
 	},
 	"main": "./dist/index.js",
+	"exports": {
+		".": "./dist/index.js",
+		"./dsh": "./dist/dsh/index.js",
+		"./cordis.patch.yml": "./cordis.patch.yml",
+		"./package.json": "./package.json"
+	},
+	"dsh": {
+		"bundle": {
+			"patch": "./cordis.patch.yml"
+		}
+	},
 	"bin": {
 		"pi-lens": "dist/mcp/cli.js",
 		"pi-lens-mcp": "dist/mcp/server.js",
@@ -98,6 +109,8 @@
 	"packageManager": "npm@11.18.0",
 	"files": [
 		"dist/index.js",
+		"dist/dsh/index.js",
+		"cordis.patch.yml",
 		"dist/chunk-*.js",
 		"dist/mcp/cli.js",
 		"dist/mcp/server.js",

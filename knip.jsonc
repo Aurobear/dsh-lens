@@ -29,6 +29,9 @@
 	// `git clean`, so it can't touch grammars/ or other gitignored state.
 	"entry": [
 		"index.ts",
+		"dsh/index.ts",
+		"dsh/adapter.ts",
+		"dsh/pi-tui-shim.ts",
 		// MCP server/CLI entry points (package.json#bin targets, built
 		// separately to dist/ by tsconfig.dist.json) and the `fresh`-mode
 		// worker mcp/worker.ts spawns by file path (clients/mcp/analyze.ts),

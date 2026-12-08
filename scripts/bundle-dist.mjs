@@ -60,6 +60,7 @@ import {
 	cpSync,
 	existsSync,
 	readFileSync,
+	realpathSync,
 	renameSync,
 	rmSync,
 	writeFileSync,
@@ -78,6 +79,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ESBUILD_VERSION = readLockedToolVersion({ root, packageName: "esbuild" });
 const distEntry = path.join(root, "dist", "index.js");
 const tmpOut = path.join(root, "dist", "index.bundled.mjs");
+const dshDistEntry = path.join(root, "dist", "dsh", "index.js");
+const dshTmpOut = path.join(root, "dist", "dsh", "index.bundled.mjs");
 const splitOutDir = path.join(root, "dist", ".bundle-split");
 
 /**
@@ -138,10 +141,32 @@ const REQUIRE_BANNER =
 // npm-only (pi always installs via npm, so the shipping path is npm) and we
 // reject a non-npm `npm_execpath` with a clear message rather than passing
 // npm flags to another package manager's CLI.
-const npmCli = process.env.npm_execpath;
-const isNpmCli = npmCli
-	? /npm-cli\.js$|(^|[\\/])npm(\.js)?$/.test(npmCli)
-	: false;
+function resolveNpmCliFromEnvOrPath() {
+	const envCli = process.env.npm_execpath;
+	if (envCli && /npm-cli\.js$|(^|[\\/])npm(\.js)?$/.test(envCli)) {
+		return envCli;
+	}
+	const pathDirs = (process.env.PATH ?? "")
+		.split(path.delimiter)
+		.filter(Boolean);
+	const names = process.platform === "win32" ? ["npm.cmd", "npm"] : ["npm"];
+	for (const dir of pathDirs) {
+		for (const name of names) {
+			const candidate = path.join(dir, name);
+			if (existsSync(candidate)) {
+				try {
+					return realpathSync(candidate);
+				} catch {
+					return candidate;
+				}
+			}
+		}
+	}
+	return null;
+}
+
+const npmCli = resolveNpmCliFromEnvOrPath();
+const isNpmCli = Boolean(npmCli);
 
 /**
  * Build the argv + spawn options for the esbuild `npm exec` invocation.
@@ -173,6 +198,25 @@ export function buildEsbuildExecInvocation({ npmCli: npmCliPath, execPrefix }) {
 			"--format=esm",
 			...EXTERNAL.map((name) => `--external:${name}`),
 			`--outfile=${tmpOut}`,
+		],
+	});
+}
+
+function buildDshEsbuildExecInvocation({ npmCli: npmCliPath, execPrefix }) {
+	return buildIsolatedExecInvocation({
+		npmCli: npmCliPath,
+		execPrefix,
+		cwd: root,
+		packageSpec: `esbuild@${ESBUILD_VERSION}`,
+		execArgv: [
+			"esbuild",
+			dshDistEntry,
+			"--bundle",
+			"--platform=node",
+			"--format=esm",
+			`--alias:@earendil-works/pi-tui=${path.join(root, "dsh", "pi-tui-shim.ts")}`,
+			...EXTERNAL.map((name) => `--external:${name}`),
+			`--outfile=${dshTmpOut}`,
 		],
 	});
 }
@@ -291,6 +335,18 @@ export function main() {
 	console.error(
 		`[bundle] wrote self-contained ${path.relative(root, distEntry)}`,
 	);
+
+	if (existsSync(dshDistEntry)) {
+		if (!runEsbuild(buildDshEsbuildExecInvocation)) process.exit(1);
+		writeFileSync(
+			dshTmpOut,
+			`${REQUIRE_BANNER}\n${readFileSync(dshTmpOut, "utf8")}`,
+		);
+		renameSync(dshTmpOut, dshDistEntry);
+		console.error(
+			`[bundle] wrote self-contained ${path.relative(root, dshDistEntry)}`,
+		);
+	}
 }
 
 if (isMainModule(import.meta.url)) {

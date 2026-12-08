@@ -75,7 +75,7 @@
  *   # invoked by `npm run build:dist`, before `npm run bundle:dist`
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -91,10 +91,32 @@ const TSC_VERSION = readLockedToolVersion({ root, packageName: "typescript" });
 // npm's own CLI, set by npm when it runs this via `npm run build:dist` — see
 // scripts/bundle-dist.mjs's identical check for the full rationale. Only
 // needed on the fallback (no-local-binary) path.
-const npmCli = process.env.npm_execpath;
-const isNpmCli = npmCli
-	? /npm-cli\.js$|(^|[\\/])npm(\.js)?$/.test(npmCli)
-	: false;
+function resolveNpmCliFromEnvOrPath() {
+	const envCli = process.env.npm_execpath;
+	if (envCli && /npm-cli\.js$|(^|[\\/])npm(\.js)?$/.test(envCli)) {
+		return envCli;
+	}
+	const pathDirs = (process.env.PATH ?? "")
+		.split(path.delimiter)
+		.filter(Boolean);
+	const names = process.platform === "win32" ? ["npm.cmd", "npm"] : ["npm"];
+	for (const dir of pathDirs) {
+		for (const name of names) {
+			const candidate = path.join(dir, name);
+			if (existsSync(candidate)) {
+				try {
+					return realpathSync(candidate);
+				} catch {
+					return candidate;
+				}
+			}
+		}
+	}
+	return null;
+}
+
+const npmCli = resolveNpmCliFromEnvOrPath();
+const isNpmCli = Boolean(npmCli);
 
 /**
  * Resolve the local pinned `typescript` devDependency's `tsc` binary, when
