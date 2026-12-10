@@ -135,4 +135,65 @@ describe("dsh-lens Cordis adapter", () => {
 		expect(steered).toEqual([]);
 		for (const cb of cleanupCallbacks) cb();
 	});
+
+	it("registers object-rooted JSON Schema parameters, not a bare property map", () => {
+		const registered: Array<Record<string, unknown>> = [];
+		const fakeCtx = {
+			tools: {
+				register(tool: Record<string, unknown>) {
+					registered.push(tool);
+					return () => {};
+				},
+			},
+			on() {
+				return () => {};
+			},
+			effect(fn: () => (() => void) | void) {
+				fn();
+				return () => {};
+			},
+		};
+
+		apply(fakeCtx);
+
+		const byName = new Map(registered.map((tool) => [String(tool.name), tool]));
+		// dsh forwards `parameters` to the provider as a raw JSON Schema; a bare
+		// property map makes strict gateways reject the whole request.
+		const expectedRequired: Record<string, string[] | undefined> = {
+			symbol_search: ["query"],
+			project_report: undefined,
+			module_report: ["path"],
+			read_symbol: ["path", "symbol"],
+			read_enclosing: ["path", "line"],
+			lens_diagnostics: undefined,
+			effective_config: undefined,
+		};
+
+		expect([...byName.keys()].sort()).toEqual([
+			"effective_config",
+			"lens_diagnostics",
+			"module_report",
+			"project_report",
+			"read_enclosing",
+			"read_symbol",
+			"symbol_search",
+		]);
+
+		for (const [name, required] of Object.entries(expectedRequired)) {
+			const parameters = byName.get(name)?.parameters as
+				| Record<string, unknown>
+				| undefined;
+			expect(parameters, name).toBeDefined();
+			expect(parameters?.type, name).toBe("object");
+			expect(parameters?.properties, name).toBeTypeOf("object");
+			expect(parameters?.required, name).toEqual(required);
+			for (const [property, schema] of Object.entries(
+				(parameters?.properties ?? {}) as Record<string, unknown>,
+			)) {
+				const entry = schema as Record<string, unknown>;
+				expect(entry, `${name}.${property}`).not.toHaveProperty("required");
+				expect(entry.type, `${name}.${property}`).toBeTypeOf("string");
+			}
+		}
+	});
 });

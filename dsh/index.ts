@@ -64,11 +64,102 @@ function textToolOutput() {
 	};
 }
 
+/**
+ * JSON Schema keywords that could appear at the root of a parameter schema.
+ *
+ * Used to tell pi's per-property shorthand apart from an already-compiled schema:
+ * a map whose keys are all unknown-to-JSON-Schema names is a property map; anything
+ * that mentions a keyword is passed through untouched.
+ */
+const PARAMETER_SCHEMA_KEYWORDS = new Set([
+	"$ref",
+	"$schema",
+	"additionalProperties",
+	"allOf",
+	"anyOf",
+	"const",
+	"default",
+	"definitions",
+	"dependentRequired",
+	"description",
+	"else",
+	"enum",
+	"examples",
+	"format",
+	"if",
+	"items",
+	"maxItems",
+	"maxLength",
+	"maximum",
+	"minItems",
+	"minLength",
+	"minimum",
+	"not",
+	"nullable",
+	"oneOf",
+	"pattern",
+	"patternProperties",
+	"properties",
+	"required",
+	"then",
+	"title",
+	"type",
+	"uniqueItems",
+]);
+
+/**
+ * Compile pi's per-property parameter shorthand into an object-rooted JSON Schema.
+ *
+ * dsh forwards `parameters` to the model provider as a raw JSON Schema and does not
+ * compile it (that only happens inside its own `defineTool()`), so a bare property map
+ * reaches the wire as-is. Strict OpenAI-compatible gateways then reject the whole
+ * request with "function.parameters must be an object". Per-property `required: true`
+ * becomes the schema's `required` array; an empty list is omitted, matching dsh.
+ *
+ * Non-object input and anything that already looks like a compiled schema are returned
+ * unchanged, so a future call site that passes a real schema is not double-wrapped.
+ *
+ * @param spec - declared parameters, either pi shorthand or a JSON Schema.
+ * @returns An object-rooted JSON Schema, or `spec` untouched when it is not shorthand.
+ */
+function parametersToJsonSchema(spec: unknown): unknown {
+	if (spec === null || typeof spec !== "object" || Array.isArray(spec))
+		return spec;
+	const entries = Object.entries(spec as Record<string, unknown>);
+	if (entries.length === 0) return spec;
+	const isPlainObject = (value: unknown) =>
+		value !== null && typeof value === "object" && !Array.isArray(value);
+	const isPropertyMap = entries.every(
+		([key, value]) =>
+			!PARAMETER_SCHEMA_KEYWORDS.has(key) && isPlainObject(value),
+	);
+	if (!isPropertyMap) return spec;
+
+	const properties: Record<string, unknown> = {};
+	const required: string[] = [];
+	for (const [name, raw] of entries) {
+		const { required: marked, ...property } = raw as Record<string, unknown>;
+		properties[name] = property;
+		if (marked === true) required.push(name);
+	}
+	return {
+		type: "object",
+		properties,
+		...(required.length > 0 ? { required } : {}),
+	};
+}
+
 function registerLensTools(ctx: CordisContextLike): Array<() => void> {
 	if (!ctx.tools) return [];
 	const disposers: Array<() => void> = [];
 	const reg = (tool: Record<string, unknown>) => {
-		if (ctx.tools) disposers.push(ctx.tools.register(tool));
+		if (!ctx.tools) return;
+		disposers.push(
+			ctx.tools.register({
+				...tool,
+				parameters: parametersToJsonSchema(tool.parameters),
+			}),
+		);
 	};
 
 	reg({
